@@ -24,7 +24,7 @@ public struct LocationPickerView: View {
 
     // MARK: - Properties
 
-    private let viewModel: LocationPickerViewModel
+    @State private var viewModel: LocationPickerViewModel
     @State private var cameraPosition: MapCameraPosition
 
     // MARK: - Lifecycle
@@ -32,7 +32,7 @@ public struct LocationPickerView: View {
     /// Creates the Apple MapKit location picker view.
     /// - Parameter viewModel: Picker ViewModel handling search, map taps, and 1 km validation.
     public init(viewModel: LocationPickerViewModel) {
-        self.viewModel = viewModel
+        _viewModel = State(initialValue: viewModel)
         let focusCoordinate = viewModel.state.selectedLocation?.coordinate ?? viewModel.state.hubCoordinate
         let region = MKCoordinateRegion(
             center: CLLocationCoordinate2D(
@@ -63,36 +63,6 @@ public struct LocationPickerView: View {
             }
             .onDisappear { viewModel.send(.didDisappear) }
         }
-    }
-
-    private var searchInputBar: some View {
-        HStack(spacing: Spacing.xs) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(AppColors.strikethroughPrice)
-
-            TextField("Search address or place within 1 km", text: searchQueryBinding)
-                .textInputAutocapitalization(.words)
-                .submitLabel(.search)
-                .onSubmit { viewModel.send(.didSubmitSearch) }
-
-            if viewModel.state.isSearching {
-                ProgressView()
-            } else if !viewModel.state.searchQuery.isEmpty {
-                Button {
-                    viewModel.send(.didUpdateSearchQuery(""))
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(AppColors.strikethroughPrice)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, Spacing.sm)
-        .padding(.vertical, Spacing.sm)
-        .background(AppColors.searchBarBackground)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.button))
-        .padding(.horizontal, Spacing.md)
-        .padding(.vertical, Spacing.sm)
     }
 
     @ViewBuilder
@@ -139,9 +109,12 @@ public struct LocationPickerView: View {
                         }
                     }
                 }
-                .onTapGesture { point in
-                    handleMapTap(at: point, proxy: proxy)
-                }
+                .simultaneousGesture(
+                    SpatialTapGesture()
+                        .onEnded { value in
+                            handleMapTap(at: value.location, proxy: proxy)
+                        }
+                )
             }
 
             if !viewModel.state.searchResults.isEmpty {
@@ -197,13 +170,6 @@ public struct LocationPickerView: View {
 
     // MARK: - Private Helpers
 
-    private var searchQueryBinding: Binding<String> {
-        Binding(
-            get: { viewModel.state.searchQuery },
-            set: { viewModel.send(.didUpdateSearchQuery($0)) }
-        )
-    }
-
     private var footerAddressPreviewText: String {
         if viewModel.state.isResolvingCoordinate {
             return "Resolving selected map location..."
@@ -211,7 +177,7 @@ public struct LocationPickerView: View {
         if let selectedAddress = viewModel.state.selectedLocation?.address {
             return selectedAddress
         }
-        return "Tap anywhere inside the 1 km green circle or search an address."
+        return "Tap anywhere inside the 1 km green circle."
     }
 
     private func handleMapTap(at point: CGPoint, proxy: MapProxy) {

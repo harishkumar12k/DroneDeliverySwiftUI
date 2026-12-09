@@ -49,15 +49,13 @@ public struct MapKitLocationService: MapKitLocationServicing {
         do {
             let placemarks = try await geocoder.reverseGeocodeLocation(targetLocation)
             guard let primaryPlacemark = placemarks.first else {
-                logger.warning("Reverse geocoding returned no placemarks.")
-                throw PickUpDropDomainError.geocodingFailed
+                logger.warning("Reverse geocoding returned no placemarks; using coordinate fallback.")
+                return String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
             }
             return MapKitLocationMapper.formatAddress(from: primaryPlacemark)
-        } catch let domainError as PickUpDropDomainError {
-            throw domainError
         } catch {
-            logger.error("Reverse geocoding failed: \(error.localizedDescription, privacy: .public)")
-            throw PickUpDropDomainError.geocodingFailed
+            logger.error("Reverse geocoding failed: \(error.localizedDescription, privacy: .public); using coordinate fallback.")
+            return String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
         }
     }
 
