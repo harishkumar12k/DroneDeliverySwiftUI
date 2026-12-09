@@ -1,7 +1,7 @@
 # DroneDelivery iOS Application
 
 ## Overview
-DroneDelivery iOS is a SwiftUI-based quick-commerce drone delivery application built with Swift 6 strict concurrency, Clean Architecture, MVVM+C (Model-View-ViewModel + Coordinator), and Unidirectional Data Flow (UDF).
+DroneDelivery iOS is a SwiftUI-based quick-commerce drone delivery application built with Swift 6 strict concurrency (`SWIFT_STRICT_CONCURRENCY = complete`), Clean Architecture, MVVM+C (Model-View-ViewModel + Coordinator), and Unidirectional Data Flow (UDF).
 
 ---
 
@@ -24,60 +24,74 @@ The codebase strictly adheres to the engineering rules defined under `.agent/rul
                            │ implemented by
 ┌──────────────────────────┴─────────────────────────────┐
 │                       Data Layer                       │
-│          (DTOs, Mappers, Repository Implementations)   │
+│   (DTOs, Mappers, CoreLocation/MapKit, Repositories)   │
 └────────────────────────────────────────────────────────┘
 ```
 
 ### Key Architectural Guidelines
-1. **Pure Domain Layer:** Only imports `Foundation`. All domain models (`ProductCategory`, `ProductItem`, `HomeDashboard`, `Advertisement`, `DomainError`) are immutable `Sendable` and `Equatable` structs. Pricing uses `Decimal` (never `Double`/`Float`).
-2. **Stateless Mappers:** DTOs (`<Name>DTO`) and `Codable` mappings reside exclusively in `Data`. Stateless mappers (`<Name>Mapper.toDomain(_:)`) transform DTOs into domain entities before crossing into `Domain`.
-3. **Single Responsibility Use Cases:** Each business action is encapsulated in a protocol and struct (`GetHomeDashboardUseCase` / `GetHomeDashboardUseCaseImpl`) exposing a single `execute() async throws` method.
+1. **Pure Domain Layer:** Only imports `Foundation`. All domain models (`ProductCategory`, `ProductItem`, `HomeDashboard`, `Advertisement`, `DomainError`, `GeoCoordinate`, `DeliveryLocation`, `DeliveryStageType`, `DeliveryStageItem`, `DroneFlightProgress`, `DroneFlightConfiguration`, `LocationSearchResult`, `PickUpDropDomainError`) are immutable `Sendable` and `Equatable` value types.
+2. **Stateless Mappers:** DTOs (`<Name>DTO`) and `Codable` mappings reside exclusively in `Data`. Stateless mappers (`<Name>Mapper.toDomain(_:)`, `LastDeliveryRecordMapper`, `MapKitLocationMapper`) transform external/storage models into pure domain entities before crossing into `Domain`.
+3. **Single Responsibility Use Cases:** Each business action is encapsulated in a protocol and implementation (`GetHomeDashboardUseCase`, `GetDroneHubLocationUseCase`, `ResolveAddressUseCase`, `SearchDeliveryLocationsUseCase`, `ExecuteDroneDeliveryUseCase`, `GetLastSuccessfulDeliveryUseCase`).
 4. **MVVM+C & UDF:**
-   - **Single State Source of Truth:** `@Observable` `@MainActor` `HomeViewModel` exposes `private(set) var state: HomeViewState`.
-   - **Single Action Entry Point:** `func send(_ action: HomeViewAction)` processes all user intents.
-   - **Coordinator Navigation:** `HomeCoordinator` manages `NavigationPath` and retains the ViewModel lifecycle across push/pop transitions.
-5. **Dumb SwiftUI Views:** Views only render state and forward user intents. All `body` implementations are under 40 lines with extracted subviews.
-6. **Design System:** Zero hardcoded magic literals. Uses typed tokens (`Spacing`, `Radius`, `AppColors`).
+   - **Single State Source of Truth:** `@Observable` `@MainActor` ViewModels expose `private(set) var state: <Feature>ViewState`.
+   - **Single Action Entry Point:** `func send(_ action: <Feature>ViewAction)` processes all user intents deterministically.
+   - **Coordinator Navigation & Persistence:** `HomeCoordinator` manages `NavigationPath` for Home routes; `PickUpDropCoordinator` retains `PickUpDropViewModel` across tab switches (`ZStack` hosting in `MainTabView`) and manages modal sheet routes (`PickUpDropRoute.locationPicker`).
+5. **Dumb SwiftUI Views:** Views render immutable state and forward intents via `send(_:)`. All `View.body` implementations stay concise with extracted single-type subviews and `#Preview` blocks.
+6. **Design System:** Uses typed design tokens (`Spacing`, `Radius`, `AppColors`, including `#396000` `allowedDeliveryZone` and `#8AB174` `deliveryProgressGreen`).
 
 ---
 
 ## Screen Flow & Navigation Hierarchy
 
 ```
-MainTabView (Custom Tab Bar: Home, Pick Up/Drop, Order History, Profile)
+MainTabView (ZStack-persisted Home & Pick Up/Drop + CustomTabBarView)
 │
 ├── [Tab 0: Home] ── NavigationStack (managed by HomeCoordinator)
-│   │
 │   └── HomeView
-│       ├── Header Section (Fixed top)
-│       │   ├── HomeNavigationBarView
-│       │   │   ├── Address / "Delivered in 2 Mins" Button ──> InDevelopmentView(title: "Address Selector")
-│       │   │   └── Cart Icon Button ───────────────────────> InDevelopmentView(title: "Cart")
-│       │   │
-│       │   └── HomeSearchBarView
-│       │       └── Capsule Search Field ───────────────────> InDevelopmentView(title: "Search")
-│       │
-│       └── Content ScrollView (.vertical)
-│           ├── HomeAdSliderView (16:9 aspect ratio, max 5 banners, page indicators)
-│           │   └── Banner Tap ─────────────────────────────> InDevelopmentView(title: "<Ad Title>")
-│           │
-│           ├── HomeCategoryGridView (3-column grid, 12 categories, circular primary borders)
-│           │   └── Category Tap ───────────────────────────> InDevelopmentView(title: "<Category Title>")
-│           │
-│           ├── HomeDeliverySectionView ("2 Minutes Delivery", horizontal scroll)
-│           │   ├── "Reveal All ->" Button ─────────────────> InDevelopmentView(title: "2 Minutes Delivery")
-│           │   └── Product Card Tap ───────────────────────> InDevelopmentView(title: "<Product Name>")
-│           │
-│           ├── HomeDeliverySectionView ("5 Minutes Delivery", horizontal scroll)
-│           │   ├── "Reveal All ->" Button ─────────────────> InDevelopmentView(title: "5 Minutes Delivery")
-│           │   └── Product Card Tap ───────────────────────> InDevelopmentView(title: "<Product Name>")
-│           │
-│           └── HomeQuoteView (Centered italic quote of the day)
+│       ├── HomeNavigationBarView ───> InDevelopmentView("Address Selector" / "Cart")
+│       ├── HomeSearchBarView ───────> InDevelopmentView("Search")
+│       ├── HomeAdSliderView (16:9) ─> InDevelopmentView("<Ad Title>")
+│       ├── HomeCategoryGridView ────> InDevelopmentView("<Category Title>")
+│       ├── HomeDeliverySectionView ─> InDevelopmentView("2/5 Minutes Delivery" / "<Product>")
+│       └── HomeQuoteView
 │
-├── [Tab 1: Pick Up/Drop] ─── Centered Placeholder View ("Pick Up/Drop")
+├── [Tab 1: Pick Up/Drop] ── PickUpDropCoordinator (modal .sheet on PickUpDropRoute)
+│   ├── PickUpDropView
+│   │   ├── PickUpDropHeaderView (Hex #35385F)
+│   │   │   ├── "Pick Up from" field (empty initially; clear button deletes BOTH Pick Up & Drop To)
+│   │   │   └── "Drop to" field (empty & disabled until Pick Up is set; clear button deletes ONLY Drop To)
+│   │   ├── Weight Note ("Note: Weight of product should be less than 1Kg")
+│   │   ├── PickUpDropMapView (Apple MapKit)
+│   │   │   ├── Drone Hub center (CoreLocation current location, fallback Bangalore hub)
+│   │   │   ├── 1 km circumference overlay (#396000 @ alpha 0.5)
+│   │   │   ├── Direct map tap coordinate resolution (Pick Up first, then Drop To)
+│   │   │   ├── Straight-line MapPolyline (Hub -> Pick Up -> Drop To, plus Drop To -> Hub return)
+│   │   │   └── Animated DroneMarkerView
+│   │   └── PickUpDropActionSectionView
+│   │       ├── State < 2 locations: "Please select address" prompt (+ last successful record if saved)
+│   │       ├── State == 2 locations (idle): "Initiate Drone" button
+│   │       ├── State inProgress: 9-stage PickUpDropTimelineView + #8AB174 "In Progress" badge
+│   │       └── State completed: 9 completed stages + "Your last PickUp/Drop is Successful on <Date> and <Time>"
+│   │
+│   └── LocationPickerView (.sheet modal via PickUpDropRoute.locationPicker)
+│       ├── Apple MapKit MKLocalSearch input & annotated LocationSearchResultRowView list
+│       ├── Interactive MapKit 1 km zone circle (#396000 @ alpha 0.5) & tap-to-resolve pin
+│       └── Zone validation banner (blocks > 1000 m selections) & Confirm button
+│
 ├── [Tab 2: Order History] ── Centered Placeholder View ("Order History")
 └── [Tab 3: Profile] ──────── Centered Placeholder View ("Profile")
 ```
+
+### PickUp/Drop 9-Stage Operational Timeline (`30 m/s` Flight Speed)
+1. **Drone Take OFF from Drone Hub** — `10 sec`
+2. **In Transit to Pick Up location** — `distance(Hub -> Pick Up) / 30 s` straight-line animation
+3. **Arrived and waiting for package** — `10 sec`
+4. **Analysing the weight of product** — `10 sec`
+5. **Examining surrounding to Take-OFF** — `10 sec`
+6. **Drone Take OFF from Pick Up location** — `10 sec`
+7. **Drone Transit to Drop Location** — `distance(Pick Up -> Drop To) / 30 s` straight-line animation
+8. **Arrived and delivered the package** — `10 sec`
+9. **Return to Drone Hub** — `distance(Drop To -> Hub) / 30 s` straight-line animation
 
 ---
 
@@ -87,57 +101,84 @@ MainTabView (Custom Tab Bar: Home, Pick Up/Drop, Order History, Profile)
 DroneDelivery-iOS/
 ├── Core/
 │   └── DesignSystem/
-│       ├── AppColors.swift          # Semantic colors (primary, textPrimary, searchBar, tabs)
-│       ├── Radius.swift             # Corner radius tokens (small, button, card, capsule)
-│       └── Spacing.swift            # Layout spacing tokens (zero, xxxs, xxs, xs, sm, md, lg, xl, xxl)
+│       ├── AppColors.swift                 # Semantic colors (primary, allowedDeliveryZone #396000, deliveryProgressGreen #8AB174, validationError)
+│       ├── Radius.swift                    # Corner radius tokens (small, button, card, large, capsule)
+│       └── Spacing.swift                   # Layout spacing tokens (zero, xxxs..xxl)
 │
 ├── Features/
 │   ├── Home/
+│   │   ├── Domain/                         # Entities, HomeRepository, GetHomeDashboardUseCase
+│   │   ├── Data/                           # DTOs, Mappers, HomeRepositoryImpl
+│   │   └── Presentation/                   # HomeCoordinator, HomeRoute, HomeViewModel, Home subviews
+│   │
+│   ├── PickUpDrop/
 │   │   ├── Domain/
 │   │   │   ├── Entities/
-│   │   │   │   ├── Advertisement.swift
-│   │   │   │   ├── DomainError.swift
-│   │   │   │   ├── HomeDashboard.swift
-│   │   │   │   ├── ProductCategory.swift
-│   │   │   │   └── ProductItem.swift
+│   │   │   │   ├── DeliveryLocation.swift
+│   │   │   │   ├── DeliveryStageItem.swift
+│   │   │   │   ├── DeliveryStageStatus.swift
+│   │   │   │   ├── DeliveryStageType.swift
+│   │   │   │   ├── DroneFlightConfiguration.swift
+│   │   │   │   ├── DroneFlightProgress.swift
+│   │   │   │   ├── GeoCoordinate.swift
+│   │   │   │   ├── LocationSearchResult.swift
+│   │   │   │   └── PickUpDropDomainError.swift
 │   │   │   ├── Repositories/
-│   │   │   │   └── HomeRepository.swift
+│   │   │   │   └── PickUpDropRepository.swift
 │   │   │   └── UseCases/
-│   │   │       ├── GetHomeDashboardUseCase.swift
-│   │   │       └── GetHomeDashboardUseCaseImpl.swift
+│   │   │       ├── ExecuteDroneDeliveryUseCase.swift
+│   │   │       ├── ExecuteDroneDeliveryUseCaseImpl.swift
+│   │   │       ├── GetDroneHubLocationUseCase.swift
+│   │   │       ├── GetDroneHubLocationUseCaseImpl.swift
+│   │   │       ├── GetLastSuccessfulDeliveryUseCase.swift
+│   │   │       ├── GetLastSuccessfulDeliveryUseCaseImpl.swift
+│   │   │       ├── ResolveAddressUseCase.swift
+│   │   │       ├── ResolveAddressUseCaseImpl.swift
+│   │   │       ├── SearchDeliveryLocationsUseCase.swift
+│   │   │       └── SearchDeliveryLocationsUseCaseImpl.swift
 │   │   │
 │   │   ├── Data/
 │   │   │   ├── DTOs/
-│   │   │   │   ├── AdvertisementDTO.swift
-│   │   │   │   ├── HomeDashboardDTO.swift
-│   │   │   │   ├── ProductCategoryDTO.swift
-│   │   │   │   └── ProductItemDTO.swift
+│   │   │   │   └── LastDeliveryRecordDTO.swift
 │   │   │   ├── Mappers/
-│   │   │   │   ├── AdvertisementMapper.swift
-│   │   │   │   ├── HomeDashboardMapper.swift
-│   │   │   │   ├── ProductCategoryMapper.swift
-│   │   │   │   └── ProductItemMapper.swift
+│   │   │   │   ├── LastDeliveryRecordMapper.swift
+│   │   │   │   └── MapKitLocationMapper.swift
+│   │   │   ├── Services/
+│   │   │   │   ├── CoreLocationService.swift
+│   │   │   │   ├── DeliveryHistoryStoring.swift
+│   │   │   │   ├── LocationProviding.swift
+│   │   │   │   ├── MapKitLocationService.swift
+│   │   │   │   ├── MapKitLocationServicing.swift
+│   │   │   │   └── UserDefaultsDeliveryStore.swift
 │   │   │   └── Repositories/
-│   │   │       └── HomeRepositoryImpl.swift
+│   │   │       └── PickUpDropRepositoryImpl.swift
 │   │   │
 │   │   └── Presentation/
 │   │       ├── Coordinator/
-│   │       │   ├── HomeCoordinator.swift
-│   │       │   └── HomeRoute.swift
+│   │       │   ├── PickUpDropCoordinator.swift
+│   │       │   └── PickUpDropRoute.swift
 │   │       ├── ViewModel/
-│   │       │   ├── HomeViewAction.swift
-│   │       │   ├── HomeViewModel.swift
-│   │       │   └── HomeViewState.swift
+│   │       │   ├── LocationPickerViewAction.swift
+│   │       │   ├── LocationPickerViewModel.swift
+│   │       │   ├── LocationPickerViewState.swift
+│   │       │   ├── LocationSelectionMode.swift
+│   │       │   ├── PickUpDropMissionStatus.swift
+│   │       │   ├── PickUpDropTextFormatter.swift
+│   │       │   ├── PickUpDropViewAction.swift
+│   │       │   ├── PickUpDropViewModel.swift
+│   │       │   └── PickUpDropViewState.swift
 │   │       └── Views/
-│   │           ├── HomeAdSliderView.swift
-│   │           ├── HomeCategoryGridView.swift
-│   │           ├── HomeDeliverySectionView.swift
-│   │           ├── HomeNavigationBarView.swift
-│   │           ├── HomeProductCardView.swift
-│   │           ├── HomeQuoteView.swift
-│   │           ├── HomeSearchBarView.swift
-│   │           ├── HomeView.swift
-│   │           └── InDevelopmentView.swift
+│   │           ├── DroneMarkerView.swift
+│   │           ├── LocationPickerView.swift
+│   │           ├── LocationSearchResultRowView.swift
+│   │           ├── PickUpDropActionSectionView.swift
+│   │           ├── PickUpDropAddressRowView.swift
+│   │           ├── PickUpDropHeaderView.swift
+│   │           ├── PickUpDropMapView.swift
+│   │           ├── PickUpDropStageRowView.swift
+│   │           ├── PickUpDropTimelineView.swift
+│   │           ├── PickUpDropView.swift
+│   │           └── Preview/PreviewPickUpDropRepository.swift
 │   │
 │   └── MainTab/
 │       └── Presentation/
@@ -146,60 +187,26 @@ DroneDelivery-iOS/
 │               ├── CustomTabBarView.swift
 │               └── MainTabView.swift
 │
-├── Assets.xcassets/                 # Vector PDFs & color sets (primary, textPrimary, searchBar)
-├── ContentView.swift                # Root view presenting MainTabView
-└── DroneDelivery_iOSApp.swift       # Application entry point
+├── Assets.xcassets/
+├── ContentView.swift
+└── DroneDelivery_iOSApp.swift
+
+DroneDelivery-iOSTests/
+├── DroneDelivery_iOSTests.swift
+└── Features/
+    └── PickUpDrop/
+        ├── Mocks/MockPickUpDropRepository.swift
+        └── Tests/
+            ├── ExecuteDroneDeliveryUseCaseTests.swift
+            ├── LocationPickerViewModelTests.swift
+            ├── PickUpDropViewModelTests.swift
+            └── ResolveAddressUseCaseTests.swift
 ```
 
 ---
 
-## Detailed Component Specifications
-
-### 1. Navigation Bar (`HomeNavigationBarView`)
-- **Background Color:** `AppColors.primary`
-- **Text Color:** `AppColors.textPrimary`
-- **Title / Address:** Displays delivery estimate (`"Delivered in 2 Mins"`) and active delivery address (`"#123, HSK, Bangalore"`).
-- **Cart Icon:** Uses `cart` vector asset from `Assets.xcassets/Common/cart.imageset` rendered as a template matching `textPrimary`.
-- **Navigation:** Tapping address or cart routes to `InDevelopmentView`.
-
-### 2. Search Bar (`HomeSearchBarView`)
-- **Background Color:** `AppColors.primary`
-- **Field Shape:** Capsule (`Capsule()`) filled with `AppColors.searchBarBackground`.
-- **Placeholder:** `"Search"` with leading magnifying glass icon.
-- **Navigation:** Tapping routes to `InDevelopmentView(title: "Search")`.
-
-### 3. Ad Slider (`HomeAdSliderView`)
-- **Aspect Ratio:** Fixed 16:9 (`16.0 / 9.0`) dynamically scaled across device widths.
-- **Indicators:** Shows page indicator dots (`.tabViewStyle(.page(indexDisplayMode: .always))`).
-- **Capacity:** Displays up to 5 advertisement banners (`special_offer`).
-- **Navigation:** Tapping any banner routes to `InDevelopmentView(title: "<Banner Title>")`.
-
-### 4. Categories (`HomeCategoryGridView`)
-- **Grid Layout:** 3-column `LazyVGrid`.
-- **Items (12 Categories):** Vegetables, Fruits, Milk Products, Meat, Medicine, cakes And Chocolates, Mobile And Accessories, Cloth And Shoe, Game, Toy, Soap And Shampoo, Pet Food.
-- **Styling:** Circular icon bordered with `AppColors.primary` (3 pt width), followed by a 2-line centered title.
-- **Navigation:** Tapping any category routes to `InDevelopmentView(title: "<Category Name>")`.
-
-### 5. Delivery Sections (`HomeDeliverySectionView` & `HomeProductCardView`)
-- **2 Minutes Delivery:**
-  - Items: Demo Tabs (25mg), Banana (Ripped), Demo battery (AA).
-- **5 Minutes Delivery:**
-  - Items: Demo Mobile (White), Demo Perfume (Gold), Demo Aluminium Foil, Demo Battery (AAA).
-- **Card Specifications:**
-  - Fixed width: 130 pt, rounded rectangle with 1 pt border.
-  - Image with green discount badge overlay (`"10% OFF"`).
-  - 2-line product title, weight label (`"40 gms"`).
-  - Discounted offer price and strikethrough maximum retail price (`₹ 450  ~~₹ 500~~`).
-- **"Reveal All" Button:** Tapping header button routes to `InDevelopmentView` for the respective section.
-- **Product Card:** Tapping any card routes to `InDevelopmentView` for that item.
-
-### 6. Quote of the Day (`HomeQuoteView`)
-- Displays an italicized inspirational quote centered at the bottom of the feed:
-  *"Every day is a journey, and the journey itself is home."*
-
-### 7. Custom Tab Bar (`CustomTabBarView`)
-- **Tabs:** Home, Pick Up/Drop, Order History, Profile.
-- **Background:** `AppColors.primary`.
-- **Colors:** White for selected tab, `lightGray` for unselected tabs.
-- **Icons:** Vector tab icons from asset catalog (`home`, `send`, `orderHistory`, `profile`).
-- **Non-Home Tabs:** Displays centered title text (`"Pick Up/Drop"`, `"Order History"`, `"Profile"`).
+## Testing
+Unit tests use Apple's `Testing` framework (`DroneDelivery-iOSTests`) covering:
+- **Zone Perimeter Validation (`ResolveAddressUseCaseTests`)**: Accepts <= 1,000 m and throws `PickUpDropDomainError.outsideDeliveryZone` beyond 1 km.
+- **9-Stage Flight Engine (`ExecuteDroneDeliveryUseCaseTests`)**: Verifies exact 9 operational stages, `10s` stationary timings, `distance / 30.0` transit timings, straight-line coordinate progression, and completion timestamp persistence.
+- **Unidirectional State Machine (`PickUpDropViewModelTests`, `LocationPickerViewModelTests`)**: Verifies initial empty addresses, Drop To disable/enable locking, asymmetrical cross-clear behavior, `"Please select address"` / `"Initiate Drone"` transitions, out-of-zone search rejection, and completion message formatting.

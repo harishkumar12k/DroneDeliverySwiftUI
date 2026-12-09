@@ -7,28 +7,49 @@
 
 import SwiftUI
 
-/// Main application screen managing tab navigation and hosting the Home coordinator.
+/// Main application screen managing tab navigation and hosting feature coordinators.
 public struct MainTabView: View {
     // MARK: - Properties
 
     @State private var selectedTab: AppTab = .home
     @State private var homeCoordinator: HomeCoordinator
+    @State private var pickUpDropCoordinator: PickUpDropCoordinator
 
     // MARK: - Lifecycle
 
-    public init(homeCoordinator: HomeCoordinator? = nil) {
-        let coordinator = homeCoordinator ?? HomeCoordinator(
+    /// Creates the root tabbed shell with optional injected feature coordinators.
+    @MainActor
+    public init(
+        homeCoordinator: HomeCoordinator? = nil,
+        pickUpDropCoordinator: PickUpDropCoordinator? = nil
+    ) {
+        let resolvedHomeCoordinator = homeCoordinator ?? HomeCoordinator(
             getHomeDashboardUseCase: GetHomeDashboardUseCaseImpl(
                 repository: HomeRepositoryImpl()
             )
         )
-        _homeCoordinator = State(initialValue: coordinator)
+        _homeCoordinator = State(initialValue: resolvedHomeCoordinator)
+
+        let resolvedPickUpDropCoordinator: PickUpDropCoordinator
+        if let pickUpDropCoordinator {
+            resolvedPickUpDropCoordinator = pickUpDropCoordinator
+        } else {
+            let pickUpDropRepository = PickUpDropRepositoryImpl()
+            resolvedPickUpDropCoordinator = PickUpDropCoordinator(
+                getDroneHubLocationUseCase: GetDroneHubLocationUseCaseImpl(repository: pickUpDropRepository),
+                resolveAddressUseCase: ResolveAddressUseCaseImpl(repository: pickUpDropRepository),
+                searchDeliveryLocationsUseCase: SearchDeliveryLocationsUseCaseImpl(repository: pickUpDropRepository),
+                executeDroneDeliveryUseCase: ExecuteDroneDeliveryUseCaseImpl(repository: pickUpDropRepository),
+                getLastSuccessfulDeliveryUseCase: GetLastSuccessfulDeliveryUseCaseImpl(repository: pickUpDropRepository)
+            )
+        }
+        _pickUpDropCoordinator = State(initialValue: resolvedPickUpDropCoordinator)
     }
 
     // MARK: - Body
 
     public var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Spacing.zero) {
             tabContentSection
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -40,31 +61,50 @@ public struct MainTabView: View {
 
     // MARK: - Subviews
 
-    @ViewBuilder
     private var tabContentSection: some View {
-        switch selectedTab {
-        case .home:
-            NavigationStack(path: $homeCoordinator.navigationPath) {
-                homeCoordinator.makeHomeView()
-                    .navigationDestination(for: HomeRoute.self) { route in
-                        switch route {
-                        case .inDevelopment(let title):
-                            InDevelopmentView(title: title)
-                        case .cart:
-                            InDevelopmentView(title: "Cart")
-                        }
-                    }
+        ZStack {
+            homeTabContent
+                .opacity(selectedTab == .home ? 1 : 0)
+                .allowsHitTesting(selectedTab == .home)
+                .accessibilityHidden(selectedTab != .home)
+
+            pickUpDropTabContent
+                .opacity(selectedTab == .pickUpDown ? 1 : 0)
+                .allowsHitTesting(selectedTab == .pickUpDown)
+                .accessibilityHidden(selectedTab != .pickUpDown)
+
+            if selectedTab == .orderHistory {
+                dummyTabCenterView(title: "Order History")
             }
 
-        case .pickUpDown:
-            dummyTabCenterView(title: "Pick Up/Drop")
-
-        case .orderHistory:
-            dummyTabCenterView(title: "Order History")
-
-        case .profile:
-            dummyTabCenterView(title: "Profile")
+            if selectedTab == .profile {
+                dummyTabCenterView(title: "Profile")
+            }
         }
+    }
+
+    private var homeTabContent: some View {
+        NavigationStack(path: $homeCoordinator.navigationPath) {
+            homeCoordinator.makeHomeView()
+                .navigationDestination(for: HomeRoute.self) { route in
+                    switch route {
+                    case .inDevelopment(let title):
+                        InDevelopmentView(title: title)
+                    case .cart:
+                        InDevelopmentView(title: "Cart")
+                    }
+                }
+        }
+    }
+
+    private var pickUpDropTabContent: some View {
+        pickUpDropCoordinator.makePickUpDropView()
+            .sheet(item: $pickUpDropCoordinator.presentedRoute) { route in
+                switch route {
+                case .locationPicker(let mode):
+                    pickUpDropCoordinator.makeLocationPickerView(for: mode)
+                }
+            }
     }
 
     private func dummyTabCenterView(title: String) -> some View {

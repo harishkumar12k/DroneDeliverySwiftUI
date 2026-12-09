@@ -24,11 +24,11 @@ public struct HomeNavigationBarView: View {
                 VStack(alignment: .leading, spacing: Spacing.xxxs) {
                     Text(deliveryTimeNotice)
                         .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(AppColors.textPrimary)
+                        .foregroundStyle(AppColors.textLight)
 
                     Text(address)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AppColors.textPrimary)
+                        .foregroundStyle(AppColors.textLight)
                 }
             }
             .buttonStyle(.plain)
@@ -41,7 +41,7 @@ public struct HomeNavigationBarView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 24, height: 24)
-                    .foregroundStyle(AppColors.textPrimary)
+                    .foregroundStyle(AppColors.textLight)
             }
             .accessibilityLabel("Shopping Cart")
             .accessibilityIdentifier("home_cart_button")

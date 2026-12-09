@@ -12,7 +12,9 @@ public enum AppColors {
     /// Primary brand color loaded from asset catalog
     public static let primary: Color = Color("primary")
     /// Primary text color loaded from asset catalog
-    public static let textPrimary: Color = Color("textPrimary")
+    public static let textLight: Color = Color("textLight")
+    /// Primary text color loaded from asset catalog
+    public static let textDark: Color = Color("textDark")
     /// Search bar background color loaded from asset catalog
     public static let searchBarBackground: Color = Color("searchBar")
     /// Neutral background color for screens and content
@@ -29,4 +31,18 @@ public enum AppColors {
     public static let tabUnselected: Color = Color(uiColor: .lightGray)
     /// White selected tab color
     public static let tabSelected: Color = Color.white
+    /// Highlight color (#396000) for 1 km Drone Hub delivery zone circumference
+    public static let allowedDeliveryZone: Color = Color(
+        red: 57.0 / 255.0,
+        green: 96.0 / 255.0,
+        blue: 0.0 / 255.0
+    )
+    /// Green accent color (#8AB174) for PickUpDrop timeline and in-progress badge
+    public static let deliveryProgressGreen: Color = Color(
+        red: 138.0 / 255.0,
+        green: 177.0 / 255.0,
+        blue: 116.0 / 255.0
+    )
+    /// Validation error accent color
+    public static let validationError: Color = Color(uiColor: .systemRed)
 }
